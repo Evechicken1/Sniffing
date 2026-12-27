@@ -44,7 +44,11 @@ A copy of this script, as it was run, is saved next to them.
 
 Python port of Kacper Kondrakiewicz's MATLAB planner script and
 experiment_txt_gen_kk_laser.m. Output formats are kept identical so LabVIEW
-and the downstream analysis read them as before.
+and the downstream analysis read them as before, except bit 7: the photometry TTL
+of the MATLAB files is off, as bits 5-6-7 are the sound code now (see BITS).
+Files written before 2026-12-18 have it on and play buzzer 1 on every trial.
+The ITIs differ too: files written before 2026-12-27 have them within 15-21 s (17.9 s on
+average) whatever MEAN_ITI was, now they're within ITI_SPREAD of MEAN_ITI.
 
 NOTE: the schedules differ from the MATLAB version and from earlier versions of
 this script (other random algorithm and seeding), so don't mix files of one
@@ -77,7 +81,10 @@ class Day:
     fam            sets presented as familiar
     nov            sets presented as novel
     blanks         blank sets presented. Required, except with same_odors_as. The preblock
-                   uses the first one, which has to stay dark.
+                   uses the first one, which has to stay dark. 'no_valve_1', '_2' and '_3' are
+                   built-in blank sets: trials on which no valve is switched. They only differ
+                   in odor ID, so one can get light while another stays dark. Use them next to
+                   the blank vials or instead of them. A day with one needs no odors.
     same_odors_as  label of an earlier day: repeat its sets in the same roles, with the same
                    n_present and preblock (a test day). Its light is not copied.
     stim, inhibit  what gets light: odor and blank sets of this day, or 'all' (every trial,
@@ -86,6 +93,11 @@ class Day:
                    first event of the trial, for protocols where it triggers an Arduino.
     n_present      presentations per odor on this day. Required, except with same_odors_as,
                    where it defaults to the n_present of that day.
+    n_present_blank  presentations per blank vial, default n_present. Spread evenly over the
+                   blocks (one block = every odor once): with n_present=8, 16 is every blank
+                   vial twice per block, 4 is in every second block. The preblock comes on
+                   top. With same_odors_as it's copied along with n_present, so a day with its
+                   own n_present has to set this again.
     preblock       blank trials before the first block, default 4 with novel odors, otherwise 0
     odor_list      write odor_list_<mouse><odor_list>.csv from the odors of this day
     """
@@ -98,20 +110,23 @@ class Day:
     inhibit: object = None
     laser_at: str = 'odor'
     n_present: int = None
+    n_present_blank: int = None
     preblock: int = None
     odor_list: str = None
 
 
 #%% Specify experimental conditions
 
-OUTPUT_DIR = Path(r'C:\Users\xaand\Documents\PhD\Experiments\Experiment files\exp_files_KK191_193_counterbalanced')
+OUTPUT_DIR = Path(r'C:\Users\xaand\Documents\PhD\Experiments\Experiment files\light_files_KK191_193')
 TEMPLATE_CSV = r'C:\Users\xaand\Documents\PhD\Experiments\Experiment files\odor_list_to_fill.csv'
 
 MICE = ['KK191', 'KK193']
-MEAN_ITI = 20000  # in ms, for all days
+MEAN_ITI = 30000  # in ms, for all days
+ITI_SPREAD = 0.2  # ITIs are drawn evenly within MEAN_ITI +- this fraction, 0.2 = 20%: 24-36 s for 30 s
 MIN_FAM_DAYS = 2  # earlier days a set needs to count as familiar on a day with novel odors
 
-# Name -> number of vials. Sets never overlap
+# Name -> number of vials. Sets never overlap. The blank sets 'no_valve_1', '_2' and
+# '_3' always exist, see Day
 ODOR_SETS = {'A': 6, 'B': 6, 'C': 6, 'D': 6}
 BLANK_SETS = {'b1': 1, 'b2': 1, 'b3': 1}
 
@@ -126,24 +141,28 @@ COHORT = 'KK191-193'
 
 SCHEDULE = [
     # Familiarization
-    Day('Day1', n_present=8, fam=['A','B'], blanks='b1'),
-    Day('Day2', n_present=8, fam=['A','B'], blanks='b1'),
-    Day('Day3', n_present=8, fam=['A','B'], blanks='b1'),
-    Day('Day4', n_present=8, fam=['A','B'], blanks='b1'),
+    Day('Light_day', n_present=40, fam=[], blanks=['no_valve_1'], stim='all'),
+    # Day('Day2', n_present=8, fam=['A','B'], blanks='b1'),
+    # Day('Day3', n_present=8, fam=['A','B'], blanks='b1'),
+    # Day('Day4', n_present=8, fam=['A','B'], blanks='b1'),
 
-    # Novelty day with light on the familiar odors + 1 blank, test day without light
-    Day('Day5', n_present=8, fam=['A','B'], nov=['C'], blanks=['b1', 'b2'], stim=['B', 'b2'], odor_list='week1'),
-    Day('Day6', n_present=6, same_odors_as='Day5'),
+    # # Novelty day with light on the familiar odors + 1 blank, test day without light
+    # Day('Day5', n_present=8, fam=['A','B'], nov=['C'], blanks=['b1', 'b2'], stim=['B', 'b2'], odor_list='week1'),
+    # Day('Day6', n_present=6, same_odors_as='Day5'),
 
-    # 2nd familiarization. A was paired with light, Day5's novels are familiar now
-    Day('Day7', n_present=8, fam=['A','C'], blanks='b1'),
-    Day('Day8', n_present=8, fam=['A','C'], blanks='b1'),
+    # # 2nd familiarization. A was paired with light, Day5's novels are familiar now
+    # Day('Day7', n_present=8, fam=['A','C'], blanks='b1'),
+    # Day('Day8', n_present=8, fam=['A','C'], blanks='b1'),
 
-    # Second novelty day and its test day
-    Day('Day9', n_present=8, fam=['A','C'], nov=['D'], blanks=['b1', 'b3'], stim=['C', 'b3'], odor_list='week2'),
-    Day('Day10', n_present=6, same_odors_as='Day9'),
+    # # Second novelty day and its test day
+    # Day('Day9', n_present=8, fam=['A','C'], nov=['D'], blanks=['b1', 'b3'], stim=['C', 'b3'], odor_list='week2'),
+    # Day('Day10', n_present=6, same_odors_as='Day9'),
 
     # Other examples:
+    # Every blank vial 16x (2 per block) instead of 8x
+    # Day('Day1', n_present=8, n_present_blank=16, fam=['A','B'], blanks='b1'),
+    # Also trials on which no valve is switched, with and without light
+    # Day('Day1', n_present=8, fam=['A','B'], blanks=['b1', 'no_valve_1', 'no_valve_2'], stim='no_valve_2'),
     # Inhibit half of the novel odors + 1 blank, with ODOR_SETS {'A': 6, 'B1': 3, 'B2': 3, ...}
     # Day('Day5', n_present=8, fam='A', nov=['B1', 'B2'], blanks=['b1', 'b2'], inhibit=['B1', 'b2']),
     # Inhibition during a whole day, followed by a control day with the same odors
@@ -163,21 +182,27 @@ ALL_BLANKS = [1, 8, 15, 22, 29]
 #%% Experiment file generator (experiment_txt_gen_kk_laser.m)
 N_BOARDS = 5
 N_VALVES = N_BOARDS * 7
+# The blank sets of trials without a valve switch -> the vial number (odor ID) they get: ones that
+# don't exist, as the analysis finds the trials by their odor bits. All else is as in a blank trial
+NO_VALVE = {f'no_valve_{i}': N_VALVES + i for i in (1, 2, 3)}
 TRL_START, ODOR_ON, ODOR_OFF, TRL_END = 0, 4000, 6000, 12000  # in ms
 
 # Which bits control which part of the NI board. MATLAB (1-based, left-to-right)
 # indices, kept as-is because they're saved to the .mat file for analysis.
+# Bits 5-6-7 are the reward/sound code of experiment_file_generator_sounds.py (bit 7 on =
+# sound trial) and stay 000 here: bit 7 used to be the photometry TTL (dig_ttl2), on during the
+# whole trial, which the rig now plays as buzzer 1. They're left out of BITS on purpose: a
+# 'rewardSoundID' field makes preprocess_behavior_xander_odor_sound.m treat the file as a
+# sound session.
 BITS = {'thermal_cam': 16,
         'odor_ID': np.arange(8, 16),
-        'dig_ttl2': 7,     # TTL 2 on during whole trial to trigger photometry
-        'soundID': np.arange(5, 6),
         'dig_ttl': 4,      # on during odor, not to rely on analog out from olfactometer
         'laserID': np.arange(2, 4),
         'face_cam': 1}     # previously punishment
 
 LASER_S, LASER_I, LASER_OFF = '10', '01', '00'
-REWARD_OFF = '00'
-ODOR_ID = [format(i, '08b') for i in range(1, N_VALVES + 1)]
+SOUND_BITS_OFF = '000'  # bits 5-6-7: no reward, no sound
+ODOR_ID = [format(i, '08b') for i in range(1, max(NO_VALVE.values()) + 1)]
 ODOR_BITS_OFF = format(0, '08b')
 
 
@@ -190,21 +215,27 @@ def _trial_events(vial, laser_s_vials, laser_i_vials, laser_at='odor'):
     else:
         laser_id = LASER_OFF
     at_start, at_odor = (laser_id, LASER_OFF) if laser_at == 'trial_start' else (LASER_OFF, laser_id)
-    # facecam | laser | ttl | reward | ttl2 | odor ID | thermal cam
-    return ['1' + at_start + '0' + REWARD_OFF + '1' + ODOR_BITS_OFF + '1',
-            '1' + at_odor + '1' + REWARD_OFF + '1' + ODOR_ID[vial - 1] + '0',
-            '1' + LASER_OFF + '0' + REWARD_OFF + '1' + ODOR_BITS_OFF + '0',
-            '0' + LASER_OFF + '0' + REWARD_OFF + '0' + ODOR_BITS_OFF + '0']
+    # facecam | laser | ttl | sound (off) | odor ID | thermal cam
+    return ['1' + at_start + '0' + SOUND_BITS_OFF + ODOR_BITS_OFF + '1',
+            '1' + at_odor + '1' + SOUND_BITS_OFF + ODOR_ID[vial - 1] + '0',
+            '1' + LASER_OFF + '0' + SOUND_BITS_OFF + ODOR_BITS_OFF + '0',
+            '0' + LASER_OFF + '0' + SOUND_BITS_OFF + ODOR_BITS_OFF + '0']
 
 
 def _valve_command(vial=None):
     """'board,valve;...' for all boards. Valve 1 of each board is the blank,
-    so vial i sits on board ceil(i/7), valve i - 7*(board-1) + 1."""
+    so vial i sits on board ceil(i/7), valve i - 7*(board-1) + 1. The NO_VALVE
+    ones leave all at rest."""
     valves = [1] * N_BOARDS
-    if vial is not None:
+    if vial is not None and vial <= N_VALVES:
         board = ceil(vial / 7)
         valves[board - 1] = vial - (board - 1) * 7 + 1
     return ';'.join(f'{b},{v}' for b, v in zip(range(1, N_BOARDS + 1), valves))
+
+
+def _iti_range(mean_iti, spread):
+    """Shortest and longest ITI in ms."""
+    return mean_iti * (1 - spread), mean_iti * (1 + spread)
 
 
 def _truncated_exponential(rng, mu, lo, hi, n):
@@ -213,23 +244,42 @@ def _truncated_exponential(rng, mu, lo, hi, n):
     return lo - mu * np.log1p(u * np.expm1(-(hi - lo) / mu))
 
 
+def _blanks_per_block(rng, n_present_blank, n_blocks):
+    """How often one blank vial comes in every block: n_present_blank spread as evenly as
+    possible, so the counts differ by at most 1. Which blocks get the extra one is random."""
+    if n_present_blank == n_blocks:
+        return [1] * n_blocks  # like an odor, without drawing from rng: same files as before
+    phase = int(rng.integers(n_blocks))
+    upto = [(b * n_present_blank + phase) // n_blocks for b in range(n_blocks + 1)]
+    return [b - a for a, b in zip(upto, upto[1:])]
+
+
 def experiment_txt_gen_kk_laser(n_odors, n_present, novelty_task, n_preblock, mean_iti,
                                 fam_vials, blank_vials, nov_vials, laser_s_vials,
-                                laser_i_vials, filename, rng, laser_at='odor'):
+                                laser_i_vials, filename, rng, laser_at='odor',
+                                n_present_blank=None, iti_spread=None):
     """Write <filename>.txt (LabVIEW) and <filename>.mat (analysis) for one session.
 
     Odors are presented in blocks containing all of them, shuffled within each
-    block. The novelty preblock presents only the first blank (habituation),
-    so the 2nd blank can be paired with laser later.
+    block. Every blank vial comes once per block too, or n_present_blank times in
+    total, spread evenly over the blocks. The novelty preblock presents only the
+    first blank (habituation), so the 2nd blank can be paired with laser later.
+
+    The ITIs are drawn evenly within mean_iti +- the fraction iti_spread. None is the
+    draw from before 2026-12-27, an exponential truncated to 15-21 s, which
+    remake_experiment_file.py uses so that remade files match their originals.
     """
     fam_vials, blank_vials, nov_vials = (list(np.atleast_1d(v)) for v in
                                          (fam_vials, blank_vials, nov_vials))
     laser_s_vials, laser_i_vials = set(laser_s_vials or []), set(laser_i_vials or [])
 
-    n_trials = n_odors * n_present
+    if n_present_blank is None:
+        n_present_blank = n_present
+    n_trials = (n_odors - len(blank_vials)) * n_present + len(blank_vials) * n_present_blank
     print(f'There are: \n - {N_VALVES} odors \n - {N_BOARDS} board(s) \n Each trial lasts '
           f'{TRL_END // 1000:2d} seconds \n Every odorant condition is presented {n_present} '
-          f'times \nThe meanITI is {mean_iti:2d}.')
+          f'times{f" (blanks {n_present_blank} times)" if n_present_blank != n_present else ""} '
+          f'\nThe meanITI is {mean_iti:2d}.')
 
     if novelty_task == 1:
         novelty_task_char = 'Novel'
@@ -246,13 +296,18 @@ def experiment_txt_gen_kk_laser(n_odors, n_present, novelty_task, n_preblock, me
     if len(session_vials) != n_odors:
         raise ValueError(f'n_odors={n_odors} but {len(session_vials)} vials were given')
 
-    iti = np.floor(_truncated_exponential(rng, mean_iti, 15000, 21000,
-                                          n_trials + pre_block) + 0.5).astype(int)
+    if iti_spread is None:
+        iti = _truncated_exponential(rng, mean_iti, 15000, 21000, n_trials + pre_block)
+    else:
+        iti = rng.uniform(*_iti_range(mean_iti, iti_spread), n_trials + pre_block)
+    iti = np.floor(iti + 0.5).astype(int)
 
     # Pseudorandom trial order: preblock of blanks, then every odor once per block
     trial_vials = [blank_vials[0]] * pre_block
-    for _ in range(n_present):
-        trial_vials += list(rng.permutation(session_vials))
+    n_blanks = {v: _blanks_per_block(rng, n_present_blank, n_present) for v in blank_vials}
+    for b in range(n_present):
+        block = [v for v in session_vials for _ in range(n_blanks[v][b] if v in n_blanks else 1)]
+        trial_vials += list(rng.permutation(block))
 
     intrvl = [0] + list(np.diff([TRL_START, ODOR_ON, ODOR_OFF, TRL_END]))
     delta_t, col2, col3 = [], [], []
@@ -321,6 +376,10 @@ def check_schedule(schedule, odor_sets, blank_sets, min_fam_days=MIN_FAM_DAYS):
         errors.append(f'BLANK_SETS need {sum(blank_sets.values())} vials, there are only {len(ALL_BLANKS)}')
     if 'all' in {*odor_sets, *blank_sets}:
         errors.append("'all' is reserved, use another set name")
+    for name in NO_VALVE:
+        if name in {*odor_sets, *blank_sets}:
+            errors.append(f"'{name}' is built in, leave it out of ODOR_SETS and BLANK_SETS")
+    blank_sets = {**blank_sets, **dict.fromkeys(NO_VALVE, 1)}
     for name in set(odor_sets) & set(blank_sets):
         errors.append(f"set '{name}' is in both ODOR_SETS and BLANK_SETS")
 
@@ -348,14 +407,14 @@ def check_schedule(schedule, odor_sets, blank_sets, min_fam_days=MIN_FAM_DAYS):
                     err(f"set '{name}' is not in ODOR_SETS")
             for name in blanks:
                 if name not in blank_sets:
-                    err(f"set '{name}' is not in BLANK_SETS")
+                    err(f"set '{name}' is not in BLANK_SETS and not one of {', '.join(NO_VALVE)}")
             fam, nov = [n for n in fam if n in odor_sets], [n for n in nov if n in odor_sets]
             blanks = [n for n in blanks if n in blank_sets]
             if len(fam + nov) != len(set(fam + nov)):
                 err(f'a set is listed twice: fam {fam}, nov {nov}')
             if len(blanks) != len(set(blanks)):
                 err(f'a set is listed twice: blanks {blanks}')
-            if not fam and not nov:
+            if not fam and not nov and not set(NO_VALVE) & set(blanks):
                 err('no odors')
             if not d.blanks:
                 err('blanks is missing')
@@ -369,7 +428,7 @@ def check_schedule(schedule, odor_sets, blank_sets, min_fam_days=MIN_FAM_DAYS):
                         err(f"set '{name}' is familiar next to novel odors, but was presented on "
                             f'{len(seen[name])} earlier days (MIN_FAM_DAYS = {min_fam_days})')
             for name in fam + blanks:
-                if lit[name]:
+                if lit[name] and name not in NO_VALVE:
                     warnings.append(f"{d.label}: set '{name}' is back after having light on "
                                     f"{', '.join(lit[name])}")
 
@@ -390,6 +449,10 @@ def check_schedule(schedule, odor_sets, blank_sets, min_fam_days=MIN_FAM_DAYS):
             err(f"the preblock uses blank set '{blanks[0]}', which has light. List a dark one first")
         if not d.n_present and not d.same_odors_as:
             err('n_present is missing')
+        if d.n_present_blank is not None and d.n_present_blank < 1:
+            err(f'n_present_blank has to be at least 1, not {d.n_present_blank}')
+        if d.n_present_blank and not fam and not nov:
+            err('n_present_blank needs odors to spread the blanks over, use n_present')
         if d.preblock and not nov:
             err('a preblock needs a day with novel odors')
         if d.laser_at not in ('odor', 'trial_start'):
@@ -402,7 +465,7 @@ def check_schedule(schedule, odor_sets, blank_sets, min_fam_days=MIN_FAM_DAYS):
         days[d.label] = fam, nov, blanks, preblock
 
     for name in seen:
-        if not seen[name]:
+        if not seen[name] and name not in NO_VALVE:
             warnings.append(f"set '{name}' is never presented")
     return errors, warnings
 
@@ -420,7 +483,13 @@ class Session:
     laser_s: list
     laser_i: list
     n_present: int
+    n_present_blank: int
     preblock: int
+
+    @property
+    def n_trials(self):
+        return ((len(self.fam) + len(self.nov)) * self.n_present
+                + len(self.blanks) * self.n_present_blank + self.preblock)
 
 
 def _rng(*keys):
@@ -599,10 +668,12 @@ def plan_mouse(sets, schedule):
             src = sessions[d.same_odors_as]
             fam_sets, nov_sets, blank_sets = src.fam_sets, src.nov_sets, src.blank_sets
             n_present = d.n_present or src.n_present
+            n_present_blank = d.n_present_blank or d.n_present or src.n_present_blank
             preblock = src.preblock if d.preblock is None else d.preblock
         else:
             fam_sets, nov_sets, blank_sets = _names(d.fam), _names(d.nov), _names(d.blanks)
             n_present = d.n_present
+            n_present_blank = d.n_present_blank or d.n_present
             preblock = (4 if nov_sets else 0) if d.preblock is None else d.preblock
         fam = sorted(v for name in fam_sets for v in sets[name])
         nov = sorted(v for name in nov_sets for v in sets[name])
@@ -614,21 +685,13 @@ def plan_mouse(sets, schedule):
             return sorted(v for name in _names(spec) for v in sets[name])
 
         sessions[d.label] = Session(d, fam_sets, nov_sets, blank_sets, fam, nov, blanks,
-                                    light(d.stim), light(d.inhibit), n_present, preblock)
+                                    light(d.stim), light(d.inhibit), n_present,
+                                    n_present_blank, preblock)
     return list(sessions.values())
 
 
-ITI_RANGE = (15000, 21000)  # in ms, the ITIs are drawn from an exponential truncated to this
-
-
-def _expected_iti(mean_iti):
-    """Real mean of the ITIs: the truncation pulls it below mean_iti."""
-    lo, hi = ITI_RANGE
-    return lo + mean_iti - (hi - lo) / np.expm1((hi - lo) / mean_iti)
-
-
 def _duration(n_trials):
-    minutes = round(n_trials * (TRL_END + _expected_iti(MEAN_ITI)) / 60000)
+    minutes = round(n_trials * (TRL_END + MEAN_ITI) / 60000)
     return f'{minutes // 60} h {minutes % 60:02d} min' if minutes >= 60 else f'{minutes} min'
 
 
@@ -647,7 +710,6 @@ def schedule_overview(sessions, set_names, mice):
     rows = []
     for s in sessions:
         d = s.day
-        n_trials = (len(s.fam) + len(s.nov) + len(s.blanks)) * s.n_present + s.preblock
         notes = []
         if d.same_odors_as:
             notes.append(f'odors of {d.same_odors_as}')
@@ -658,9 +720,10 @@ def schedule_overview(sessions, set_names, mice):
         if d.laser_at == 'trial_start' and (d.stim or d.inhibit):
             notes.append('light at trial start')
         rows.append({'day': d.label, **{name: cell(s, name) for name in set_names},
-                     'per vial': f'{s.n_present}x',
+                     'per vial': f'{s.n_present}x' + (f', blanks {s.n_present_blank}x'
+                                                      if s.n_present_blank != s.n_present else ''),
                      'preblock': f'{s.preblock}x {s.blank_sets[0]}' if s.preblock else '-',
-                     'trials': n_trials, '~duration': _duration(n_trials),
+                     'trials': s.n_trials, '~duration': _duration(s.n_trials),
                      'note': ', '.join(notes)})
     widths = {k: max(len(k), *(len(str(r[k])) for r in rows)) for k in rows[0]}
     table = '\n'.join('  '.join(str(r[k]).ljust(w) for k, w in widths.items()).rstrip()
@@ -668,11 +731,14 @@ def schedule_overview(sessions, set_names, mice):
     legend = [
         'familiar / novel / blank: how the set is presented that day, - = not presented',
         '+ STIM / + INHIBIT: light on the trials of that set, at the odor unless the note says otherwise',
-        'per vial: presentations of every vial, in blocks that contain each vial once',
+        'per vial: presentations of every vial, in blocks that contain each vial once'
+        + ('. Blanks with another number are spread evenly over the blocks'
+           if any(s.n_present_blank != s.n_present for s in sessions) else ''),
+        *(f'{name}: no valve is switched on these trials, their odor ID is {vial}'
+          for name, vial in NO_VALVE.items() if name in set_names),
         'preblock: blank trials from that set before the first block, without light',
-        f'~duration: trials x ({TRL_END // 1000} s trial + {_expected_iti(MEAN_ITI) / 1000:.1f} s '
-        f'mean ITI; MEAN_ITI = {MEAN_ITI / 1000:g} s drawn within '
-        f'{ITI_RANGE[0] // 1000}-{ITI_RANGE[1] // 1000} s)',
+        f'~duration: trials x ({TRL_END // 1000} s trial + {MEAN_ITI / 1000:g} s mean ITI, '
+        'drawn evenly within {:g}-{:g} s)'.format(*(t / 1000 for t in _iti_range(MEAN_ITI, ITI_SPREAD))),
     ]
     return (f"SCHEDULE, the same for {', '.join(mice)}. The vials behind the sets differ per "
             f"mouse (below).\n\n{table}\n\n" + '\n'.join(legend))
@@ -686,6 +752,7 @@ def vials_overview(sets, chemicals, assignment=None):
         for name, vials in mouse_sets.items():
             named = ', '.join(f'{v} {chemicals[v]}' if v in chemicals else str(v) for v in vials)
             group = assignment[mouse].get(name, '') if assignment else ''
+            name = f'{name} ' if len(name) >= 4 else name
             lines.append(f'  {name:<4}{group:<4}{named}' if assignment else f'  {name:<4}{named}')
     return '\n'.join(lines)
 
@@ -703,13 +770,20 @@ def schedule_table(sets, plans, assignment=None):
                                  'set': set_of[v], 'vial_group': group_of.get(set_of[v], ''),
                                  'role': role,
                                  'light': 'S' if v in s.laser_s else 'I' if v in s.laser_i else '',
-                                 'laser_at': s.day.laser_at, 'n_present': s.n_present,
+                                 'laser_at': s.day.laser_at,
+                                 'n_present': s.n_present_blank if role == 'blank' else s.n_present,
                                  'preblock': s.preblock, 'mean_iti_ms': MEAN_ITI})
     return pd.DataFrame(rows)
 
 
-def write_odor_list(template, fam, nov, path):
+def write_odor_list(template, fam, nov, path, no_valve=()):
+    """no_valve: odor IDs of the trials without a valve switch, the preprocessing needs a row
+    for each."""
     out = template.copy()
+    if no_valve:
+        rows = [{**dict.fromkeys(out.columns, 0), 'chemical': 'no valve', 'valve': v, 'blank': 1}
+                for v in no_valve]
+        out = pd.concat([out, pd.DataFrame(rows)], ignore_index=True)
     out['familiarity'] = out['valve'].isin(fam).astype(int)
     out['novelty'] = out['valve'].isin(nov).astype(int)
     out.to_csv(path, index=False)
@@ -751,13 +825,18 @@ def main(output_dir=OUTPUT_DIR, template_csv=TEMPLATE_CSV, dry_run=False, overwr
     odor_vials = {mouse: {name: v[name] for name in odor_sets} for mouse, v in odor_vials.items()}
     if not groups:
         assignment = None
-    sets = {mouse: {**odor_vials[mouse], **draw_blank_sets(mouse, blank_sets)} for mouse in mice}
+    built_in = {name: [vial] for name, vial in NO_VALVE.items()
+                if any(name in _names(d.blanks) for d in schedule)}
+    no_valve = [vial for vials in built_in.values() for vial in vials]
+    sets = {mouse: {**odor_vials[mouse], **draw_blank_sets(mouse, blank_sets), **built_in}
+            for mouse in mice}
     plans = {mouse: plan_mouse(sets[mouse], schedule) for mouse in mice}
     # The template is needed for the odor lists, in a dry run only for the chemical names
     output_to_fill = pd.read_csv(template_csv) if not dry_run or Path(template_csv).exists() else None
     chemicals = ({} if output_to_fill is None else
                  dict(zip(output_to_fill['valve'], output_to_fill['chemical'])))
-    overview = schedule_overview(plans[mice[0]], [*odor_sets, *blank_sets], mice) + '\n\n\n'
+    chemicals.update(dict.fromkeys(no_valve, '(no valve)'))
+    overview = schedule_overview(plans[mice[0]], [*odor_sets, *blank_sets, *built_in], mice) + '\n\n\n'
     if groups:
         overview += counterbalance_overview(assignment, group_vials, chemicals, groups,
                                             schedule) + '\n\n\n'
@@ -800,9 +879,11 @@ def main(output_dir=OUTPUT_DIR, template_csv=TEMPLATE_CSV, dry_run=False, overwr
                                         s.fam, s.blanks, s.nov, s.laser_s, s.laser_i,
                                         output_dir / f'{s.day.label}_{mouse}',
                                         _rng(mouse, s.day.label, 'trials'),
-                                        laser_at=s.day.laser_at)
+                                        laser_at=s.day.laser_at,
+                                        n_present_blank=s.n_present_blank,
+                                        iti_spread=ITI_SPREAD)
     for path, s in odor_lists.items():
-        write_odor_list(output_to_fill, s.fam, s.nov, path)
+        write_odor_list(output_to_fill, s.fam, s.nov, path, no_valve)
     schedule_table(sets, plans, assignment).to_csv(schedule_csv, index=False)
     schedule_txt.write_text(overview, encoding='utf-8')
     shutil.copy2(script, script_copy)
